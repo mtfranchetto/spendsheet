@@ -27,16 +27,26 @@ const WEB = fileURLToPath(new URL('../../', import.meta.url));
  * Vite's own script under this Node, not `npx vite`: on Linux a signal to `npx`
  * stops `npx` and leaves the server it started still answering, so the test
  * could never take the server away.
+ *
+ * `--bypass-lock` because the suite's own `webServer` is already a preview of
+ * this project, and from Vite 8.4 a second one refuses to start while the first
+ * is up. That refusal is an exit, not a slow start, so an exit before the
+ * server answers fails at once and says what the server said.
  */
 async function startPreview() {
-  const server = spawn(process.execPath, [WEB + 'node_modules/vite/bin/vite.js', 'preview', `--port=${PORT}`, '--strictPort'], { cwd: WEB, stdio: 'ignore' });
+  const server = spawn(process.execPath, [WEB + 'node_modules/vite/bin/vite.js', 'preview', `--port=${PORT}`, '--strictPort', '--bypass-lock'], { cwd: WEB, stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  server.stderr.on('data', (chunk) => { stderr += chunk; });
+  let exited = null;
+  server.once('exit', (code, signal) => { exited = signal || code; });
   for (let i = 0; i < 100; i++) {
+    if (exited !== null) throw new Error(`vite preview exited (${exited}) before it answered:\n${stderr}`);
     const up = await fetch(ORIGIN).then((r) => r.ok, () => false);
     if (up) return server;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   server.kill();
-  throw new Error('vite preview did not start');
+  throw new Error(`vite preview did not start:\n${stderr}`);
 }
 
 async function stopPreview(server) {
