@@ -11,7 +11,7 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { OWNER, signedIn, storedOwner, worker } from './worker.mjs';
+import { OWNER, batch, signedIn, storedOwner, worker } from './worker.mjs';
 
 test('the dashboard draws the book, and the tabs and the address agree', async ({ page }) => {
   await worker(page, signedIn());
@@ -26,6 +26,29 @@ test('the dashboard draws the book, and the tabs and the address agree', async (
 
   await page.locator('#tabs button', { hasText: 'Home' }).click();
   await expect(page).toHaveURL(/\/$/);
+});
+
+test('the review queue sits straight under the account tiles', async ({ page }) => {
+  await worker(page, signedIn());
+  await page.goto('/');
+  await expect(page.locator('.tiles + h2')).toHaveText('Needs review');
+  await expect(page.locator('h2:has-text("Needs review") + .card .tap').first()).toBeVisible();
+});
+
+test('with nothing to review the queue is not drawn at all, and the month still is', async ({ page }) => {
+  const book = structuredClone(batch());
+  const tx = book.valueRanges.find((range) => /transactions/.test(range.range));
+  const column = tx.values[0].indexOf('confirmed');
+  for (const cells of tx.values.slice(1)) {
+    while (cells.length <= column) cells.push('');
+    cells[column] = true;
+  }
+  await worker(page, { ...signedIn(), '/api/read': [200, book] });
+  await page.goto('/');
+  await expect(page.locator('h2', { hasText: 'This month' }).first()).toBeVisible();
+  await expect(page.locator('h2', { hasText: 'Needs review' })).toHaveCount(0);
+  // Nothing in its place either: what follows the tiles is the next section.
+  await expect(page.locator('.tiles + *')).toHaveText(/^Net worth, last/);
 });
 
 test('an account tile opens its records, and the filter is in the address', async ({ page }) => {

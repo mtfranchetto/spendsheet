@@ -8,7 +8,7 @@ It gives you three screens and two forms:
 
 | | |
 |---|---|
-| **Home** | net worth and the last thirty days of it, the account tiles, holds the bank has not settled, this month against the same point last month, spending by category, and the review backlog |
+| **Home** | net worth, the account tiles, the review backlog (hidden when nothing is waiting), net worth over the last thirty days, this month against the same point last month, spending by category, and holds the bank has not settled |
 | **Records** | the whole ledger, filtered, searched and paged |
 | **Charts** | a date range plus account and label filters, over cashflow, net worth and category breakdowns |
 | **Add transaction** | a cash transaction, landing straight away. Reached from a cash tile |
@@ -93,9 +93,9 @@ An asset — a brokerage account, a car, a property — is a wallet you top up b
 
 `kind: transfer` on that category is what keeps a €1,500 market gain out of *income this month* while still moving net worth. A gain is not income.
 
-### The thirty days under the total
+### The thirty days of net worth
 
-Home draws net worth for the last thirty days, directly under the figure it ends at. Thirty *days* and not this month: a month-to-date window is one day long on the 1st, so the card would empty itself every time the month turned and fill back up over four weeks, and two openings a fortnight apart would not be comparable.
+Home draws net worth for the last thirty days, under the account tiles and the review backlog. Thirty *days* and not this month: a month-to-date window is one day long on the 1st, so the card would empty itself every time the month turned and fill back up over four weeks, and two openings a fortnight apart would not be comparable.
 
 **It is a reconstruction, not a record** — the same walk backwards from today's balance the Charts curve uses, and it carries the same three caveats. It is anchored to *today*, so a transaction the bank has not sent yet shifts the whole line rather than showing a step at the end. An account in another currency contributes nothing to the movement while its balance sits inside today's total, so it flat-lines. And an asset account only steps on the day you retype its value — which is what *Update balance* above is for.
 
