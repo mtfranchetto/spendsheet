@@ -1,5 +1,5 @@
 /**
- * Dashboard.tsx — Home: net worth, the accounts, the month, and what needs you.
+ * Dashboard.tsx — Home: net worth, the accounts, what needs you, and the month.
  *
  * Summary then detail; holds last, because they are a footnote; and a month
  * compared with the same point of last month rather than with all of it,
@@ -126,6 +126,39 @@ export function Dashboard() {
             </div>
           </Show>
 
+          {/*
+            The queue straight under the tiles, because it is the one block on
+            this screen that asks for a thumb, and below the month and the
+            categories it was off the first screenful. Absent when empty: a
+            card saying there is nothing to do is a card to scroll past. The
+            cost is that confirming the last row takes the block away and what
+            is below moves up; that is the queue emptying, and there is no next
+            row for a thumb to have been aiming at.
+          */}
+          <Show when={overview()?.review.length ? overview()?.review : undefined}>
+            {(queue) => (
+              <>
+                <h2>Needs review</h2>
+                <div class="card">
+                  <For each={queue().slice(0, 10)}>{(record) => <RecordRow record={record} />}</For>
+                  <Show when={queue().length > 10}>
+                    <button
+                      type="button"
+                      class="link"
+                      onClick={() => {
+                        setRecordsFilters({ unconfirmedOnly: true });
+                        go('records');
+                      }}
+                    >
+                      {/* No count: the queue is capped at review_queue_size, so its length is not how many Records will show. */}
+                      See all in Records
+                    </button>
+                  </Show>
+                </div>
+              </>
+            )}
+          </Show>
+
           <Show when={overview()}>
             {(data) => (
               <>
@@ -164,25 +197,6 @@ export function Dashboard() {
                 <h2>This month, by category</h2>
                 <div class="card">
                   <CategoryBars rows={data().month.byCategory} />
-                </div>
-
-                <h2>Needs review</h2>
-                <div class="card">
-                  <Show when={data().review.length} fallback={<p class="muted">Nothing waiting — every transaction is confirmed.</p>}>
-                    <For each={data().review.slice(0, 10)}>{(record) => <RecordRow record={record} />}</For>
-                  </Show>
-                  <Show when={data().review.length > 10}>
-                    <button
-                      type="button"
-                      class="link"
-                      onClick={() => {
-                        setRecordsFilters({ unconfirmedOnly: true });
-                        go('records');
-                      }}
-                    >
-                      {'See all ' + data().review.length + ' in Records'}
-                    </button>
-                  </Show>
                 </div>
 
                 <Show when={data().pending.length}>
