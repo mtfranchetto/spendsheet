@@ -144,6 +144,8 @@ This looks blunt but it solves an otherwise unsolvable problem. `entry_reference
 
 So pending never enters the history. When a transaction settles it arrives in the booked feed with its own `entry_reference` and is inserted normally; its pending row simply isn't in the next response, so it disappears. No duplicate, no rewrite, append-only intact.
 
+**Which rows the rewrite keeps:** a bank the sync tried and could not reach keeps its rows, so an outage doesn't look like the bank clearing your holds. An account the sync no longer covers — `active` unticked, or no longer `kind` bank — loses its rows at the next sync, because nothing will ever refresh them.
+
 **The tradeoff, stated plainly:** a transaction that stays pending for three days isn't in `transactions` for those three days. That's deliberate — it means your category totals don't wobble as holds settle at different amounts. The `pending` tab covers the visibility gap.
 
 ---
@@ -191,7 +193,7 @@ Common, and it has a right answer that isn't "delete it". A closed bank account,
 
 | | |
 |---|---|
-| `active` → **FALSE** | the sync skips the row entirely. This is what the column is for |
+| `active` → **FALSE** | the sync skips the row entirely, and its holds leave `pending` at the next sync. This is what the column is for |
 | `balance_api` → **clear it** | code only writes this for syncable rows, so once `active` is off the last figure sits there forever. A 2024 balance in today's net worth is the actual failure mode here |
 | `include_in_net_worth` → **FALSE** | if the account is closed and empty |
 | `transactions` | **leave every row** |
