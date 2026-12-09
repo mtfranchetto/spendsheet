@@ -139,7 +139,8 @@ function runSync_(options) {
   totals.inserted += cash.inserted;
   totals.cashPending = cash.incomplete;
 
-  rewritePending_(pendingSheet, refreshed, pendingRows);
+  rewritePending_(pendingSheet,
+    accounts.map(function (account) { return account.uid; }), refreshed, pendingRows);
 
   // After every append, including cash: transfer detection has to see both legs
   // of a move, and an ATM withdrawal's second leg is the cash entry that was
@@ -534,13 +535,18 @@ function readUidIndex_(sheet) {
  * the tab means the sheet always shows exactly what the bank currently says
  * is outstanding, and nothing more.
  *
- * Rows belonging to an account we did *not* reach this run are kept. Dropping
- * them would make a bank outage look like a bank clearing your holds.
+ * Rows belonging to an account we tried and did *not* reach this run are kept.
+ * Dropping them would make a bank outage look like a bank clearing your holds.
+ *
+ * Rows belonging to an account the sync no longer covers are dropped. Nothing
+ * will ever refresh them, so keeping them shows holds that a bank which has
+ * since migrated, or an account you closed and unticked, will never settle.
  */
-function rewritePending_(sheet, refreshedAccountIds, rows) {
+function rewritePending_(sheet, syncedAccountIds, refreshedAccountIds, rows) {
   var kept = readRecords_(sheet, PENDING_COLUMNS)
     .filter(function (record) {
-      return record.account_id && refreshedAccountIds.indexOf(String(record.account_id)) === -1;
+      var id = String(record.account_id || '');
+      return id && syncedAccountIds.indexOf(id) !== -1 && refreshedAccountIds.indexOf(id) === -1;
     })
     .map(function (record) { return toRow_(PENDING_COLUMNS, record); });
 
