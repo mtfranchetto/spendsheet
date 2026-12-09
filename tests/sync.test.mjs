@@ -368,6 +368,22 @@ describe('when a bank breaks', () => {
 
     expect(c.readColumn_(c.__spreadsheet.getSheetByName('pending'), 1).filter(Boolean)).toHaveLength(1);
   });
+
+  it('drops the pending rows of an account no longer synced', () => {
+    // A bank that migrates leaves its last holds behind on the old account.
+    // Unticking `active` is the documented way to retire it, and nothing will
+    // ever refresh those rows again — so they go with it, not linger forever.
+    const provider = bank({ pending: [pendingTx()] });
+    const c = withAccounts(provider, ['acc-1', 'acc-2']);
+    c.syncNow();
+    const pending = c.__spreadsheet.getSheetByName('pending');
+    expect(c.readColumn_(pending, 2).filter(Boolean)).toEqual(['acc-1', 'acc-2']);
+
+    c.__spreadsheet.getSheetByName('accounts').getRange('O2').setValue(false);
+    c.syncNow();
+
+    expect(c.readColumn_(pending, 2).filter(Boolean)).toEqual(['acc-2']);
+  });
 });
 
 describe('the daily call budget', () => {
