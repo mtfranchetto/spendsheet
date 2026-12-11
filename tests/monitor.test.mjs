@@ -167,6 +167,42 @@ describe('failure 2 — one bank is broken', () => {
     expect(finding.subject).toContain('Illimity');
   });
 
+  it('reports one bank failing the same way on two connections once', () => {
+    // Two alerts here would read identically: the bank's name is the only
+    // thing a reader has to tell them apart by.
+    const c = built();
+    addConnection(c, { last_error: 'the bank timed out' });
+    addConnection(c, { connection_id: 'conn-2', last_error: 'the bank timed out' });
+    addConnection(c, { connection_id: 'conn-3', provider: 'Fineco', last_error: 'the bank timed out' });
+
+    const failing = c.runChecks_(NOW).filter((f) => f.kind === 'account_failing');
+    expect(failing).toHaveLength(2);
+    expect(failing[0].detail).toBe('Illimity reported: the bank timed out (on 2 connections)');
+    expect(failing[1].detail).toBe('Fineco reported: the bank timed out');
+  });
+
+  it('keys a grouped failure on the bank, so a second connection joining it is not a second email', () => {
+    // The key is what sendAlert_ sends once a day by. Keyed on the failing
+    // ids, conn-2 failing at noon would have made a new key and a new email.
+    const c = built();
+    addConnection(c, { last_error: 'the bank timed out' });
+    const morning = c.runChecks_(NOW).filter((f) => f.kind === 'account_failing')[0].key;
+
+    addConnection(c, { connection_id: 'conn-2', last_error: 'the bank timed out' });
+    const noon = c.runChecks_(NOW).filter((f) => f.kind === 'account_failing')[0].key;
+
+    expect(noon).toBe(morning);
+  });
+
+  it('leaves dead consents per connection, sharing the key the expiry detector uses', () => {
+    const c = built();
+    addConnection(c, { last_error: 'consent expired — reconnect Illimity' });
+    addConnection(c, { connection_id: 'conn-2', last_error: 'consent expired — reconnect Illimity' });
+
+    const keys = c.runChecks_(NOW).filter((f) => f.kind === 'consent').map((f) => f.key);
+    expect(keys).toEqual(['conn-1', 'conn-2']);
+  });
+
   it('files a dead consent as a consent problem, not a failed sync', () => {
     // "Last sync failed" reads as an incident to wait out. This one is a
     // state: every run fails identically until somebody redoes SCA. Filing

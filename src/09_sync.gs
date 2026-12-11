@@ -238,19 +238,20 @@ function syncAccount_(account, context) {
     return outcome;
   }
 
-  try {
-    // Spent in order of what is worth having: transactions first, since they
-    // are the thing that cannot be recovered later — a balance missed today
-    // is simply tomorrow's balance, but a day's transactions falling out of
-    // the rolling window are gone. So the balance call is only made when
-    // there is room for it *and* for the fetch that follows.
-    if (remaining > 1) {
-      var balances = ebGetAccountBalances_(account.providerUid);
-      outcome.calls++;
-      remaining--;
-      updateAccountBalance_(account.row, balances);
-    }
+  // Spent in order of what is worth having: transactions first, since they
+  // are the thing that cannot be recovered later — a balance missed today is
+  // simply tomorrow's balance, but a day's transactions falling out of the
+  // rolling window are gone. So the balance call is only made when there is
+  // room for it *and* for the fetch, and its call is reserved up front.
+  //
+  // It is also *made* last, in its own try. A balance that fails then costs
+  // nothing already fetched, and still lands in `last_error` like any other
+  // failure — while a bank that is down fails on the first call, which is
+  // the transaction fetch, and is not asked twice more.
+  var wantBalance = remaining > 1;
+  if (wantBalance) remaining--;
 
+  try {
     var booked = fetchTransactions_(account, context, TX_STATUS.BOOKED);
     outcome.calls += booked.pages;
     remaining -= booked.pages;
@@ -293,6 +294,15 @@ function syncAccount_(account, context) {
     outcome.pending = assignUids(strays);
   } catch (err) {
     outcome.error = describeSyncError_(account, err);
+  }
+
+  if (wantBalance && !outcome.error) {
+    outcome.calls++;
+    try {
+      updateAccountBalance_(account.row, ebGetAccountBalances_(account.providerUid));
+    } catch (err) {
+      outcome.error = 'balance not updated, transactions fetched — ' + describeSyncError_(account, err);
+    }
   }
 
   recordCalls_(account.uid, outcome.calls);

@@ -324,6 +324,51 @@ describe('when a bank breaks', () => {
     expect(c.readColumn_(c.__spreadsheet.getSheetByName('_anomalies'), 3)).toContain('rate_limited');
   });
 
+  it('keeps the transactions when only the balance times out, and still says so', () => {
+    // A balance missed today is tomorrow's balance; transactions are the
+    // thing that cannot be recovered later. But a balance endpoint failing
+    // every night has to reach an alert, not only _anomalies. The body is a
+    // live 408's.
+    const provider = bank({ booked: [booked()] });
+    const healthy = provider.fetch;
+    provider.fetch = (url) => (url.includes('/balances')
+      ? { code: 408, body: '{"code":408,"message":"Timeout interacting with ASPSP","error":"ASPSP_TIMEOUT"}' }
+      : healthy(url));
+    const c = withAccounts(provider);
+
+    const summary = c.syncNow();
+
+    expect(uids(c)).toHaveLength(1);
+    expect(summary.result).toBe('FAIL');
+    const error = String(c.__spreadsheet.getSheetByName('_status').getRange('H2').getValue());
+    expect(error).toMatch(/balance not updated, transactions fetched/);
+    expect(error).toMatch(/did not answer/);
+  });
+
+  it('asks a bank that is down once, not once per endpoint', () => {
+    // Each call to a bank that is not answering can block for most of a
+    // minute, and a run has six.
+    const provider = bank({});
+    provider.fail = { code: 408, body: '{"code":408,"error":"ASPSP_TIMEOUT"}' };
+    const c = withAccounts(provider);
+
+    c.syncNow();
+
+    expect(provider.calls).toHaveLength(1);
+  });
+
+  it('names a bank timeout as one, not as an error it does not recognise', () => {
+    const provider = bank({});
+    provider.fail = { code: 408, body: '{"code":408,"error":"ASPSP_TIMEOUT"}' };
+    const c = withAccounts(provider);
+
+    c.syncNow();
+
+    const error = String(c.__spreadsheet.getSheetByName('_status').getRange('H2').getValue());
+    expect(error).toMatch(/did not answer/);
+    expect(error).not.toMatch(/does not recognise/);
+  });
+
   it('says a dead consent needs you, not another run', () => {
     // A rate limit clears itself; this never does. Reporting both as "last
     // sync failed" invites you to wait and see, which is the one response
