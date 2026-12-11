@@ -182,27 +182,54 @@ function checkConsents_(config, now) {
  * the one response that cannot work — and filing it under CONSENT rather
  * than ACCOUNT_FAILING also stops it arriving twice, since the expiry
  * detector is about to notice the same connection.
+ *
+ * Other failures are grouped by bank and error before they become alerts.
+ * Two connections to one bank failing the same way are one outage, and as
+ * two alerts they read identically — the bank's name is all a reader has to
+ * tell them apart by. A dead consent is not grouped: it shares its key with
+ * the expiry detector's alert, and its text names the account anyway.
+ *
+ * The group's key is the bank. Not the connection ids, which change as a
+ * second connection starts failing and would send the same outage twice in
+ * a day; not the error, which the never-pruned sent map would have to hold
+ * in full. So a bank failing two different ways in one day emails once.
  */
 function checkFailingAccounts_() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TABS.STATUS);
   if (!sheet) return [];
 
-  return readRecords_(sheet, STATUS_COLUMNS)
+  var findings = [];
+  var byFailure = {};
+  readRecords_(sheet, STATUS_COLUMNS)
     .filter(function (row) { return row.connection_id && row.last_error; })
-    .map(function (row) {
+    .forEach(function (row) {
+      var provider = String(row.provider);
       var error = String(row.last_error);
 
       if (error.indexOf('consent expired') !== -1) {
-        return alert_(ALERT_KIND.CONSENT, String(row.connection_id),
-          row.provider + ': reconnect needed',
+        findings.push(alert_(ALERT_KIND.CONSENT, String(row.connection_id),
+          provider + ': reconnect needed',
           error + '\n\nNothing else is affected — the other banks keep syncing, ' +
-          'and this one resumes from where it stopped once you reconnect.');
+          'and this one resumes from where it stopped once you reconnect.'));
+        return;
       }
 
-      return alert_(ALERT_KIND.ACCOUNT_FAILING, String(row.connection_id),
-        row.provider + ': last sync failed',
-        row.provider + ' reported: ' + error);
+      var failure = provider + '\n' + error;
+      if (byFailure[failure]) {
+        byFailure[failure].connections++;
+        return;
+      }
+      byFailure[failure] = { provider: provider, error: error, connections: 1 };
+      findings.push(byFailure[failure]);
     });
+
+  return findings.map(function (finding) {
+    if (finding.kind) return finding;
+    var spread = finding.connections > 1 ? ' (on ' + finding.connections + ' connections)' : '';
+    return alert_(ALERT_KIND.ACCOUNT_FAILING, finding.provider,
+      finding.provider + ': last sync failed',
+      finding.provider + ' reported: ' + finding.error + spread);
+  });
 }
 
 /**

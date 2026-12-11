@@ -205,6 +205,25 @@ describe.each(INSTANTS)('the old viewer\'s answers %s', (_label, instant, file) 
     expect(wire(appHealth(ts.book, ts.clock, ts.ledger.length))).toEqual(wire(gsHealth(c)));
   });
 
+  it('groups one bank failing the same way on two connections, on both sides', () => {
+    const c = sickBook();
+    const status = c.__spreadsheet.getSheetByName('_status');
+    const provider = c.readCell_(status, 3, c.STATUS_COLUMNS, 'provider');
+    c.appendRows_(status, 1, [
+      c.toRow_(c.STATUS_COLUMNS, { connection_id: 'twin', provider, last_error: 'HTTP 500 from the bank' }),
+      c.toRow_(c.STATUS_COLUMNS, { connection_id: 'other', provider, last_error: 'a different error' })
+    ]);
+
+    const ts = port(c);
+    const health = wire(appHealth(ts.book, ts.clock, ts.ledger.length));
+    expect(health).toEqual(wire(gsHealth(c)));
+
+    const failing = health.filter((alert) => alert.kind === 'account_failing');
+    expect(failing).toHaveLength(2);
+    expect(failing[0].detail).toContain('HTTP 500 from the bank (on 2 connections)');
+    expect(failing[1].detail).not.toContain('connections');
+  });
+
   it('actually exercised every detector, so the health comparison means something', () => {
     const kinds = port(sickBook()).appOverview().health.map((alert) => alert.kind);
     expect(kinds).toEqual(expect.arrayContaining(['never_ran', 'empty_runs', 'consent', 'account_failing']));

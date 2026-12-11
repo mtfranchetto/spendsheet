@@ -42,6 +42,7 @@ var EB_ERROR = {
   AUTH_FAILED: 'AUTH_FAILED',
   EXPIRED_SESSION: 'EXPIRED_SESSION',
   ASPSP_RATE_LIMIT_EXCEEDED: 'ASPSP_RATE_LIMIT_EXCEEDED',
+  ASPSP_TIMEOUT: 'ASPSP_TIMEOUT',
   FORBIDDEN: 'FORBIDDEN',
   APP_NOT_ACTIVE: 'APP_NOT_ACTIVE',
   NOT_FOUND: 'NOT_FOUND',
@@ -56,7 +57,7 @@ var EB_ERROR = {
  * a 429 carries a multi-hour penalty, so retrying inside the same run burns
  * the window and achieves nothing. It waits for tomorrow's trigger instead.
  */
-var EB_RETRYABLE = [EB_ERROR.PROVIDER_ERROR, EB_ERROR.NETWORK_ERROR];
+var EB_RETRYABLE = [EB_ERROR.PROVIDER_ERROR, EB_ERROR.NETWORK_ERROR, EB_ERROR.ASPSP_TIMEOUT];
 
 // ---------------------------------------------------------------------------
 // Credentials
@@ -288,16 +289,18 @@ function ebError(code, message, status, body) {
  * cases the status code cannot — an expired consent and a malformed request
  * both arrive as 4xx, but only one of them means "the user must re-authorise".
  *
- * The exact error-body shape is not pinned down in the docs we could verify,
- * so this reads several plausible fields and falls back to the status. The
- * raw body is preserved on the error either way, and phase 3's live calls
- * are what will confirm the real shape.
+ * The identifier is the first of several plausible fields that holds a
+ * string. Not the first that holds anything: a live 408 arrived as
+ * `{"code":408, ..., "error":"ASPSP_TIMEOUT"}`, where `code` repeats the
+ * status as a number and the identifier is in `error`. The raw body is
+ * preserved on the error either way.
  */
 function classifyEbError(status, bodyText) {
-  var body = safeJsonParse(bodyText);
-  var declared = body && (body.code || body.error || body.error_code || body.errorCode);
+  var body = safeJsonParse(bodyText) || {};
+  var declared = [body.code, body.error, body.error_code, body.errorCode]
+    .filter(function (value) { return typeof value === 'string' && value; })[0];
 
-  if (typeof declared === 'string' && declared) {
+  if (declared) {
     var normalized = declared.toUpperCase().replace(/[\s-]/g, '_');
     if (normalized.indexOf('SESSION') !== -1 && normalized.indexOf('EXPIR') !== -1) {
       return EB_ERROR.EXPIRED_SESSION;
@@ -323,6 +326,7 @@ function classifyEbError(status, bodyText) {
   }
 
   if (status === 404) return EB_ERROR.NOT_FOUND;
+  if (status === 408) return EB_ERROR.ASPSP_TIMEOUT;
   if (status === 422 || status === 400) return EB_ERROR.INVALID_REQUEST;
   if (status === 429) return EB_ERROR.ASPSP_RATE_LIMIT_EXCEEDED;
   if (status >= 500) return EB_ERROR.PROVIDER_ERROR;
@@ -350,6 +354,8 @@ function describeEbError_(code) {
       return 'The bank consent has expired. Reconnect the bank to authorise again.';
     case EB_ERROR.ASPSP_RATE_LIMIT_EXCEEDED:
       return 'The bank refused further requests today. This resets on its own; the next scheduled sync will pick it up.';
+    case EB_ERROR.ASPSP_TIMEOUT:
+      return 'The bank did not answer Enable Banking in time. Usually transient; the next scheduled sync tries again.';
     case EB_ERROR.FORBIDDEN:
       return 'Access denied. On a restricted production app this usually means the account was not among the ones you linked.';
     case EB_ERROR.APP_NOT_ACTIVE:

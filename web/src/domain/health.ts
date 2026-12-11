@@ -127,24 +127,43 @@ function checkConsents(book: Book, clock: Clock): Alert[] {
   return out;
 }
 
+/** A dead consent per connection, the rest grouped by bank and error — `checkFailingAccounts_` argues both. */
 function checkFailingAccounts(book: Book): Alert[] {
-  return book.status
-    .filter((row) => row.connection_id && row.last_error)
-    .map((row) => {
-      const error = String(row.last_error);
-      const provider = String(row.provider);
+  type Group = { provider: string; error: string; connections: number };
+  const findings: (Alert | Group)[] = [];
+  const byFailure = new Map<string, Group>();
 
-      if (error.indexOf('consent expired') !== -1) {
-        return alert(ALERT_KIND.CONSENT, String(row.connection_id),
-          provider + ': reconnect needed',
-          error + '\n\nNothing else is affected — the other banks keep syncing, ' +
-          'and this one resumes from where it stopped once you reconnect.');
-      }
+  for (const row of book.status) {
+    if (!row.connection_id || !row.last_error) continue;
+    const provider = String(row.provider);
+    const error = String(row.last_error);
 
-      return alert(ALERT_KIND.ACCOUNT_FAILING, String(row.connection_id),
-        provider + ': last sync failed',
-        provider + ' reported: ' + error);
-    });
+    if (error.indexOf('consent expired') !== -1) {
+      findings.push(alert(ALERT_KIND.CONSENT, String(row.connection_id),
+        provider + ': reconnect needed',
+        error + '\n\nNothing else is affected — the other banks keep syncing, ' +
+        'and this one resumes from where it stopped once you reconnect.'));
+      continue;
+    }
+
+    const failure = provider + '\n' + error;
+    const seen = byFailure.get(failure);
+    if (seen) {
+      seen.connections++;
+      continue;
+    }
+    const group = { provider, error, connections: 1 };
+    byFailure.set(failure, group);
+    findings.push(group);
+  }
+
+  return findings.map((finding) => {
+    if ('kind' in finding) return finding;
+    const spread = finding.connections > 1 ? ' (on ' + finding.connections + ' connections)' : '';
+    return alert(ALERT_KIND.ACCOUNT_FAILING, finding.provider,
+      finding.provider + ': last sync failed',
+      finding.provider + ' reported: ' + finding.error + spread);
+  });
 }
 
 /**

@@ -115,6 +115,19 @@ describe('classifyEbError', () => {
       .toBe('ASPSP_RATE_LIMIT_EXCEEDED');
   });
 
+  it('reads the identifier past a numeric code, as a live bank timeout sent it', () => {
+    // `code` repeats the status as a number; the identifier is in `error`.
+    // Taking the first field that held anything read 408 and stopped there.
+    const body = JSON.stringify({
+      code: 408, message: 'Timeout interacting with ASPSP',
+      detail: { error_name: 'TimeoutException' }, error: 'ASPSP_TIMEOUT'
+    });
+    expect(ctx.classifyEbError(408, body)).toBe('ASPSP_TIMEOUT');
+    expect(ctx.classifyEbError(408, '')).toBe('ASPSP_TIMEOUT');
+    expect(ctx.ebError('ASPSP_TIMEOUT', 'x').retryable).toBe(true);
+    expect(ctx.describeEbError_('ASPSP_TIMEOUT')).toMatch(/did not answer/);
+  });
+
   it('falls back to the status when the body is not JSON', () => {
     expect(ctx.classifyEbError(500, '<html>gateway timeout</html>')).toBe('PROVIDER_ERROR');
   });
