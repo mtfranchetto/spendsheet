@@ -26,8 +26,8 @@
     "wrangler": "^4.169.0"
   },
   "dependencies": {
-    "@solidjs/web": "2.0.4",
-    "solid-js": "2.0.4"
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6"
   },
   "engines": {
     "node": ">=22.12.0"
